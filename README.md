@@ -74,7 +74,7 @@ flowchart LR
 
 ## Nền tảng hỗ trợ
 
-| Nền tảng | VLESS / VMess / Trojan TLS | Spoof SNI (`decoy222`) 
-|---|:---:|:---:|:---:|
-| **Android** (`arm64-v8a`, Android 8.0+) | Hỗ trợ đầy đủ | Hỗ trợ đầy đủ (không cần Root) 
-| **iOS** (`ios/` SwiftUI + `NEPacketTunnelProvider`) | Hỗ trợ đầy đủ | Không hỗ trợ trên iOS chưa Jailbreak 
+| Nền tảng | VLESS / VMess / Trojan TLS | Spoof SNI (`decoy222`) |
+|---|:---:|:---:|
+| **Android** (`arm64-v8a`, Android 8.0+) | Hỗ trợ đầy đủ | Hỗ trợ đầy đủ (không cần Root) |
+| **iOS** (`ios/` SwiftUI + `NEPacketTunnelProvider`) | Hỗ trợ đầy đủ | Không hỗ trợ trên iOS chưa Jailbreak |
