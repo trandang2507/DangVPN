@@ -1,0 +1,26 @@
+# Android / Gradle
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/.idea/
+*.iml
+
+# Keystores & local secrets
+*.jks
+*.keystore
+keystore.properties
+
+# Local build outputs
+dist/
+release/
+
+# iOS / Xcode
+ios/build/
+ios/Frameworks/
+ios/*.xcodeproj/
+ios/DerivedData/
+
+# OS
+.DS_Store
+Thumbs.db

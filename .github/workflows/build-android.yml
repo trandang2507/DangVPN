@@ -1,0 +1,103 @@
+name: Build & Release Android APK
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+
+      - name: Build Release APK
+        working-directory: android
+        run: gradle assembleRelease --no-daemon
+
+      - name: Prepare versioned APK
+        id: meta
+        run: |
+          VER=$(grep -E 'versionName\s*=' android/app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          CODE=$(grep -E 'versionCode\s*=' android/app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]//g')
+          mkdir -p release
+          APK_NAME="DangVPN-v${VER}-arm64.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "release/${APK_NAME}"
+          SHA=$(sha256sum "release/${APK_NAME}" | awk '{print $1}')
+          SIZE=$(stat -c%s "release/${APK_NAME}")
+          echo "ver=${VER}" >> "$GITHUB_OUTPUT"
+          echo "code=${CODE}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "size=${SIZE}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DangVPN-Android-APK
+          path: release/${{ steps.meta.outputs.apk_name }}
+
+      - name: Publish GitHub Release on version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/${{ steps.meta.outputs.apk_name }}
+          generate_release_notes: true
+
+      - name: Sync version.json on main after release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          VER: ${{ steps.meta.outputs.ver }}
+          CODE: ${{ steps.meta.outputs.code }}
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
+          SHA: ${{ steps.meta.outputs.sha }}
+          SIZE: ${{ steps.meta.outputs.size }}
+          REPO: ${{ github.repository }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout main
+          python3 - << 'PY'
+          import json, os
+          path = "version.json"
+          data = {}
+          if os.path.exists(path):
+              with open(path, "r", encoding="utf-8") as f:
+                  data = json.load(f)
+          ver = os.environ["VER"]
+          code = int(os.environ["CODE"])
+          repo = os.environ["REPO"]
+          apk_name = os.environ["APK_NAME"]
+          data["latestVersionCode"] = code
+          data["latestVersionName"] = ver
+          data.setdefault("minRequiredVersionCode", code)
+          data.setdefault("forceUpdateWhenOnline", False)
+          data.setdefault("changelog", f"• Cập nhật DangVPN v{ver}")
+          data["apkUrl"] = f"https://github.com/{repo}/releases/download/v{ver}/{apk_name}"
+          data["sha256"] = os.environ["SHA"]
+          data["sizeBytes"] = int(os.environ["SIZE"])
+          data["fallbackUrl"] = f"https://github.com/{repo}/releases/tag/v{ver}"
+          with open(path, "w", encoding="utf-8") as f:
+              json.dump(data, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          PY
+          git add version.json
+          git diff --cached --quiet || (git commit -m "chore: update version.json for v${VER} [skip ci]" && git push origin main)

@@ -1,0 +1,61 @@
+name: Build iOS IPA (Unsigned)
+
+on:
+  push:
+    paths:
+      - "ios/**"
+      - ".github/workflows/build-ios.yml"
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Download XTLS LibXray Apple XCFramework
+        run: |
+          mkdir -p ios/Frameworks
+          curl -fL "https://github.com/XTLS/libXray/releases/download/v26.12.22/libxray-apple-cgo.zip" -o /tmp/libxray-apple.zip
+          unzip -o /tmp/libxray-apple.zip -d /tmp/libxray-apple
+          XC_PATH=$(find /tmp/libxray-apple -maxdepth 3 -name "*.xcframework" | head -n 1)
+          echo "Found XCFramework: $XC_PATH"
+          cp -R "$XC_PATH" ios/Frameworks/LibXray.xcframework
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build unsigned Release app (iphoneos arm64)
+        working-directory: ios
+        run: |
+          xcodebuild \
+            -project DangVPN.xcodeproj \
+            -scheme DangVPN \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            build
+
+      - name: Package .ipa
+        run: |
+          mkdir -p dist/Payload
+          cp -R ios/build/Build/Products/Release-iphoneos/DangVPN.app dist/Payload/
+          cd dist
+          zip -r -y DangVPN-iOS-unsigned.ipa Payload
+          ls -lh DangVPN-iOS-unsigned.ipa
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DangVPN-iOS-IPA
+          path: dist/DangVPN-iOS-unsigned.ipa
