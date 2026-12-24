@@ -12,15 +12,22 @@ class ProfileStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("dangvpn_store", Context.MODE_PRIVATE)
 
     init {
-        if (getGroupsRaw().isEmpty()) {
-            saveGroups(defaultGroups())
-        }
-        if (prefs.getString(KEY_ACTIVE_GROUP, null).isNullOrBlank()) {
-            saveActiveGroupId(ServerGroup.ID_VIETTEL)
+        // One-time cleanup: remove legacy empty default carrier groups if upgrading from v2.0.0
+        if (!prefs.getBoolean(KEY_CLEANED_EMPTY_DEFAULTS, false)) {
+            val allProfiles = getProfiles()
+            val cleaned = getGroups().filterNot { g ->
+                (g.id == "grp_viettel" || g.id == "grp_vina") && allProfiles.none { it.groupId == g.id }
+            }
+            saveGroups(cleaned)
+            val active = getActiveGroupId()
+            if (active != ServerGroup.ID_ALL && cleaned.none { it.id == active }) {
+                saveActiveGroupId(ServerGroup.ID_ALL)
+            }
+            prefs.edit().putBoolean(KEY_CLEANED_EMPTY_DEFAULTS, true).apply()
         }
     }
 
-    private fun getGroupsRaw(): MutableList<ServerGroup> {
+    fun getGroups(): MutableList<ServerGroup> {
         val raw = prefs.getString(KEY_GROUPS, "[]") ?: "[]"
         val list = mutableListOf<ServerGroup>()
         try {
@@ -33,16 +40,6 @@ class ProfileStore(context: Context) {
         return list
     }
 
-    fun getGroups(): MutableList<ServerGroup> {
-        val list = getGroupsRaw()
-        if (list.isEmpty()) {
-            val defs = defaultGroups()
-            saveGroups(defs)
-            return defs.toMutableList()
-        }
-        return list
-    }
-
     fun saveGroups(list: List<ServerGroup>) {
         val arr = JSONArray()
         list.forEach { arr.put(it.toJson()) }
@@ -50,7 +47,7 @@ class ProfileStore(context: Context) {
     }
 
     fun createGroup(name: String, subUrl: String = ""): ServerGroup {
-        val cleanName = name.trim().ifBlank { "Nhóm mới" }
+        val cleanName = name.trim().ifBlank { "Mục mới" }
         val groups = getGroups()
         val existing = groups.firstOrNull { it.name.equals(cleanName, ignoreCase = true) && subUrl.isBlank() }
         if (existing != null) return existing
@@ -78,14 +75,14 @@ class ProfileStore(context: Context) {
         val remaining = getProfiles().filterNot { it.groupId == groupId }
         saveProfiles(remaining)
         if (getActiveGroupId() == groupId) {
-            saveActiveGroupId(groups.firstOrNull()?.id ?: ServerGroup.ID_ALL)
+            saveActiveGroupId(ServerGroup.ID_ALL)
         }
         if (remaining.none { it.id == getSelectedId() }) {
             remaining.firstOrNull()?.let { saveSelectedId(it.id) }
         }
     }
 
-    fun getActiveGroupId(): String = prefs.getString(KEY_ACTIVE_GROUP, ServerGroup.ID_VIETTEL) ?: ServerGroup.ID_VIETTEL
+    fun getActiveGroupId(): String = prefs.getString(KEY_ACTIVE_GROUP, ServerGroup.ID_ALL) ?: ServerGroup.ID_ALL
 
     fun saveActiveGroupId(groupId: String) {
         prefs.edit().putString(KEY_ACTIVE_GROUP, groupId).apply()
@@ -128,10 +125,11 @@ class ProfileStore(context: Context) {
     }
 
     fun addProfiles(newOnes: List<ServerProfile>, targetGroupId: String): Int {
+        val normalizedGroupId = if (targetGroupId == ServerGroup.ID_ALL) ServerGroup.ID_UNGROUPED else targetGroupId
         val existing = getProfiles()
         var added = 0
         for (raw in newOnes) {
-            val p = raw.copy(groupId = targetGroupId)
+            val p = raw.copy(groupId = normalizedGroupId)
             val dup = existing.any {
                 it.groupId == p.groupId &&
                     it.protocol == p.protocol &&
@@ -210,11 +208,6 @@ class ProfileStore(context: Context) {
         }
     }
 
-    fun clearAllProfiles() {
-        saveProfiles(emptyList())
-        prefs.edit().remove(KEY_SELECTED_ID).apply()
-    }
-
     fun getSettings(): AppSettings {
         val raw = prefs.getString(KEY_SETTINGS, null) ?: return AppSettings()
         return try {
@@ -229,15 +222,11 @@ class ProfileStore(context: Context) {
     }
 
     companion object {
+        private const val KEY_CLEANED_EMPTY_DEFAULTS = "cleaned_empty_defaults_v201"
         private const val KEY_GROUPS = "groups_json"
         private const val KEY_ACTIVE_GROUP = "active_group_id"
         private const val KEY_PROFILES = "profiles_json"
         private const val KEY_SELECTED_ID = "selected_id"
         private const val KEY_SETTINGS = "settings_json"
-
-        fun defaultGroups(): List<ServerGroup> = listOf(
-            ServerGroup(id = ServerGroup.ID_VIETTEL, name = "Viettel"),
-            ServerGroup(id = ServerGroup.ID_VINA, name = "Vina")
-        )
     }
 }

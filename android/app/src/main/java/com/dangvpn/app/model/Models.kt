@@ -19,8 +19,7 @@ data class ServerGroup(
 
     companion object {
         const val ID_ALL = "__all__"
-        const val ID_VIETTEL = "grp_viettel"
-        const val ID_VINA = "grp_vina"
+        const val ID_UNGROUPED = ""
 
         fun fromJson(o: JSONObject): ServerGroup = ServerGroup(
             id = o.optString("id", UUID.randomUUID().toString()),
@@ -33,7 +32,7 @@ data class ServerGroup(
 
 data class ServerProfile(
     val id: String = UUID.randomUUID().toString(),
-    val groupId: String = ServerGroup.ID_VIETTEL,
+    val groupId: String = ServerGroup.ID_UNGROUPED,
     val name: String,
     val badge: String = "CUSTOM",
     val protocol: String = "vless",        // vless, vmess, trojan
@@ -101,7 +100,7 @@ data class ServerProfile(
             val spoof = o.optString("spoof", "")
             return ServerProfile(
                 id = o.optString("id", UUID.randomUUID().toString()),
-                groupId = o.optString("groupId", "").ifBlank { ServerGroup.ID_VIETTEL },
+                groupId = o.optString("groupId", ServerGroup.ID_UNGROUPED),
                 name = o.optString("name", "Server"),
                 badge = o.optString("badge", "CUSTOM"),
                 protocol = o.optString("protocol", "vless"),

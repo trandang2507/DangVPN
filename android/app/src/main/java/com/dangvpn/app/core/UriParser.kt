@@ -9,7 +9,7 @@ import java.net.URLEncoder
 
 object UriParser {
 
-    fun parseBulk(rawText: String, groupId: String = ServerGroup.ID_VIETTEL): List<ServerProfile> {
+    fun parseBulk(rawText: String, groupId: String = ServerGroup.ID_UNGROUPED): List<ServerProfile> {
         val trimmed = rawText.trim()
         if (trimmed.isEmpty()) return emptyList()
 
@@ -31,7 +31,7 @@ object UriParser {
         return results
     }
 
-    fun parseSingle(uriStr: String, groupId: String = ServerGroup.ID_VIETTEL): ServerProfile? {
+    fun parseSingle(uriStr: String, groupId: String = ServerGroup.ID_UNGROUPED): ServerProfile? {
         val s = uriStr.trim()
         return when {
             s.startsWith("vless://", ignoreCase = true) -> parseVlessOrTrojan(s, "vless", groupId)

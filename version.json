@@ -1,11 +1,11 @@
 {
-  "latestVersionCode": 200,
-  "latestVersionName": "2.0.0",
-  "minRequiredVersionCode": 200,
-  "forceUpdateWhenOnline": false,
-  "changelog": "• Giao diện chia tab theo mục kiểu v2rayNG (hỗ trợ tạo mục riêng & Subscription)\n• Lõi Xray-core v26.x tích hợp Spoof SNI (decoy222) + Happy Eyeballs + chuyển server nóng ổn định\n• Tích hợp tự động kiểm tra, tải và xác thực SHA-256 bản cập nhật ngay trong app",
-  "apkUrl": "https://github.com/trandang2507/DangVPN/releases/download/v2.0.0/DangVPN-v2.0.0-arm64.apk",
-  "sha256": "f19b7b51fd99b2d02fb13c5c7faa52213e5cee794ab090f1901de4fec5d705a5",
-  "sizeBytes": 22144010,
-  "fallbackUrl": "https://github.com/trandang2507/DangVPN/releases/tag/v2.0.0"
+    "latestVersionCode":  201,
+    "latestVersionName":  "2.0.1",
+    "minRequiredVersionCode":  200,
+    "forceUpdateWhenOnline":  false,
+    "changelog":  "• Bỏ 2 mục tạo sẵn (Viettel / Vina), mặc định gọn gàng chỉ giữ tab Tất cả\n• Người dùng tự tạo thêm mục riêng bằng nút + Mục hoặc chọn tạo mục mới ngay lúc nhập link",
+    "apkUrl":  "https://github.com/trandang2507/DangVPN/releases/download/v2.0.1/DangVPN-v2.0.1-arm64.apk",
+    "sha256":  "712211de5dc3dc6b56a6ac4f4cc50164266a16dbcdc1afe3cf544512f8146266",
+    "sizeBytes":  22144082,
+    "fallbackUrl":  "https://github.com/trandang2507/DangVPN/releases/tag/v2.0.1"
 }

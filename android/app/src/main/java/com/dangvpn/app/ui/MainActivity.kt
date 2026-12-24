@@ -61,7 +61,7 @@ class MainActivity : AppCompatActivity() {
     private val pingCache = mutableMapOf<String, Int>()
     private var tabGroupIds: List<String> = emptyList()
     private var suppressTabCallback = false
-    private var pendingFileGroupId: String = ServerGroup.ID_VIETTEL
+    private var pendingFileGroupId: String = ServerGroup.ID_UNGROUPED
     private var pendingInstallApk: File? = null
     private var updateDialogShown = false
 
@@ -188,7 +188,7 @@ class MainActivity : AppCompatActivity() {
                     Dialogs.showEditServerDialog(this, store.getGroups(), null, gid) { created ->
                         store.addProfiles(listOf(created), created.groupId)
                         store.saveSelectedId(created.id)
-                        store.saveActiveGroupId(created.groupId)
+                        store.saveActiveGroupId(if (created.groupId.isBlank()) ServerGroup.ID_ALL else created.groupId)
                         rebuildTabsAndList()
                     }
                 }
@@ -474,16 +474,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun currentConcreteGroupId(): String {
         val active = store.getActiveGroupId()
-        return if (active == ServerGroup.ID_ALL) {
-            store.getGroups().firstOrNull()?.id ?: ServerGroup.ID_VIETTEL
-        } else active
+        return if (active == ServerGroup.ID_ALL) ServerGroup.ID_UNGROUPED else active
     }
 
     private fun importIntoGroup(raw: String, targetGroupId: String, newGroupName: String?) {
         val gid = if (!newGroupName.isNullOrBlank()) {
             store.createGroup(newGroupName).id
         } else {
-            targetGroupId.ifBlank { currentConcreteGroupId() }
+            if (targetGroupId == ServerGroup.ID_ALL) ServerGroup.ID_UNGROUPED else targetGroupId
         }
         val parsed = UriParser.parseBulk(raw, gid)
         if (parsed.isEmpty()) {
@@ -491,10 +489,10 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val added = store.addProfiles(parsed, gid)
-        store.saveActiveGroupId(gid)
-        val grpName = store.getGroups().firstOrNull { it.id == gid }?.name ?: ""
+        store.saveActiveGroupId(if (gid.isBlank()) ServerGroup.ID_ALL else gid)
+        val grpName = if (gid.isBlank()) "Tất cả" else store.getGroups().firstOrNull { it.id == gid }?.name ?: "Tất cả"
         rebuildTabsAndList()
-        Toast.makeText(this, "Đã nhập $added cấu hình vào mục \"$grpName\"", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Đã nhập $added cấu hình vào \"$grpName\"", Toast.LENGTH_SHORT).show()
     }
 
     private fun refreshSingleSubscription(group: ServerGroup) {
@@ -551,13 +549,14 @@ class MainActivity : AppCompatActivity() {
         suppressTabCallback = true
         binding.tabGroups.removeAllTabs()
 
+        ids += ServerGroup.ID_ALL
+        binding.tabGroups.addTab(binding.tabGroups.newTab().setText("Tất cả (${allProfiles.size})"))
+
         for (g in groups) {
             val count = allProfiles.count { it.groupId == g.id }
             ids += g.id
             binding.tabGroups.addTab(binding.tabGroups.newTab().setText("${g.name} ($count)"))
         }
-        ids += ServerGroup.ID_ALL
-        binding.tabGroups.addTab(binding.tabGroups.newTab().setText("Tất cả (${allProfiles.size})"))
 
         tabGroupIds = ids
         val activeId = store.getActiveGroupId()

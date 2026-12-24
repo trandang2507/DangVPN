@@ -37,11 +37,13 @@ object Dialogs {
         onCreateManual: (targetGroupId: String) -> Unit
     ) {
         val groups = store.getGroups()
-        val currentGroup = groups.firstOrNull { it.id == activeGroupId } ?: groups.first()
+        val currentGroup = groups.firstOrNull { it.id == activeGroupId }
+        val targetLabel = currentGroup?.name ?: "Tất cả"
+        val targetId = currentGroup?.id ?: ServerGroup.ID_UNGROUPED
         val options = arrayOf(
-            "Nhập từ Clipboard vào mục \"${currentGroup.name}\"",
-            "Nhập link / Base64 (tùy chọn mục Viettel / Vina / tạo mới)",
-            "Nhập từ tệp (.txt) vào mục \"${currentGroup.name}\"",
+            "Nhập từ Clipboard vào \"$targetLabel\"",
+            "Nhập link / Base64 (tùy chọn mục hoặc tạo mục mới)",
+            "Nhập từ tệp (.txt) vào \"$targetLabel\"",
             "Thêm gói Subscription URL (tự tạo mục riêng)",
             "Tạo cấu hình thủ công"
         )
@@ -55,13 +57,13 @@ object Dialogs {
                         if (clip.isBlank()) {
                             Toast.makeText(context, "Bộ nhớ tạm đang trống", Toast.LENGTH_SHORT).show()
                         } else {
-                            onImportTextToGroup(clip, currentGroup.id, null)
+                            onImportTextToGroup(clip, targetId, null)
                         }
                     }
-                    1 -> showPasteWithGroupDialog(context, groups, currentGroup.id, onImportTextToGroup)
-                    2 -> onPickFileToGroup(currentGroup.id)
+                    1 -> showPasteWithGroupDialog(context, groups, targetId, onImportTextToGroup)
+                    2 -> onPickFileToGroup(targetId)
                     3 -> showAddSubDialog(context, onAddSubscription)
-                    4 -> onCreateManual(currentGroup.id)
+                    4 -> onCreateManual(targetId)
                 }
             }
             .show()
@@ -84,16 +86,17 @@ object Dialogs {
         }
         container.addView(tvGrp)
 
-        val labels = groups.map { it.name } + listOf("+ Tạo mục mới...")
+        val labels = listOf("Tất cả (không chia mục)") + groups.map { it.name } + listOf("+ Tạo mục mới...")
+        val createIdx = labels.lastIndex
         val spinner = Spinner(context).apply {
             adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, labels)
-            val defIdx = groups.indexOfFirst { it.id == defaultGroupId }.coerceAtLeast(0)
+            val defIdx = groups.indexOfFirst { it.id == defaultGroupId }.let { if (it >= 0) it + 1 else 0 }
             setSelection(defIdx)
         }
         container.addView(spinner)
 
         val etNewGroup = EditText(context).apply {
-            hint = "Nhập tên mục mới (VD: Viettel, Vina, Mobi, HK VIP)"
+            hint = "Nhập tên mục mới (VD: Nhóm 1, Game, Công việc...)"
             isSingleLine = true
             visibility = View.GONE
         }
@@ -101,7 +104,7 @@ object Dialogs {
 
         spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
-                etNewGroup.visibility = if (pos == groups.size) View.VISIBLE else View.GONE
+                etNewGroup.visibility = if (pos == createIdx) View.VISIBLE else View.GONE
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
@@ -120,30 +123,31 @@ object Dialogs {
         }
         container.addView(etLinks)
 
+        fun dispatchImport(raw: String) {
+            val selPos = spinner.selectedItemPosition
+            when {
+                selPos == createIdx -> {
+                    val newName = etNewGroup.text.toString().trim().ifBlank { "Mục mới" }
+                    onImport(raw, ServerGroup.ID_UNGROUPED, newName)
+                }
+                selPos == 0 -> onImport(raw, ServerGroup.ID_UNGROUPED, null)
+                else -> onImport(raw, groups[selPos - 1].id, null)
+            }
+        }
+
         MaterialAlertDialogBuilder(context)
             .setTitle("Nhập link & chọn mục")
             .setView(container)
             .setPositiveButton("Nhập ngay") { _, _ ->
-                val raw = etLinks.text.toString()
-                val selPos = spinner.selectedItemPosition
-                if (selPos == groups.size) {
-                    val newName = etNewGroup.text.toString().trim().ifBlank { "Mục mới" }
-                    onImport(raw, "", newName)
-                } else {
-                    onImport(raw, groups[selPos].id, null)
-                }
+                dispatchImport(etLinks.text.toString())
             }
             .setNeutralButton("Dán Clipboard") { _, _ ->
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                val selPos = spinner.selectedItemPosition
                 if (clip.isBlank()) {
                     Toast.makeText(context, "Bộ nhớ tạm trống", Toast.LENGTH_SHORT).show()
-                } else if (selPos == groups.size) {
-                    val newName = etNewGroup.text.toString().trim().ifBlank { "Mục mới" }
-                    onImport(clip, "", newName)
                 } else {
-                    onImport(clip, groups[selPos].id, null)
+                    dispatchImport(clip)
                 }
             }
             .setNegativeButton("Hủy", null)
@@ -159,7 +163,7 @@ object Dialogs {
             setPadding(44, 24, 44, 12)
         }
         val etName = EditText(context).apply {
-            hint = "Tên mục (VD: Viettel, Vina, Mobi, Game)"
+            hint = "Tên mục (VD: Nhóm 1, Game, Công việc...)"
             isSingleLine = true
         }
         val etSub = EditText(context).apply {
@@ -194,45 +198,51 @@ object Dialogs {
     ) {
         val groups = store.getGroups()
         val allProfiles = store.getProfiles()
+        val builder = MaterialAlertDialogBuilder(context)
+            .setTitle("Quản lý các mục (Nhóm / Sub)")
+            .setPositiveButton("+ Tạo mục mới") { _, _ -> showCreateGroupDialog(context, onCreate) }
+            .setNegativeButton("Đóng", null)
+
+        if (groups.isEmpty()) {
+            builder.setMessage("Chưa có mục riêng nào. Bấm \"+ Tạo mục mới\" để phân nhóm cấu hình theo nhu cầu của bạn.")
+            builder.show()
+            return
+        }
+
         val lines = groups.map { g ->
             val cnt = allProfiles.count { it.groupId == g.id }
             val subMark = if (g.subUrl.isNotBlank()) " [Sub URL]" else ""
             "${g.name} ($cnt)$subMark"
         }.toTypedArray()
 
-        MaterialAlertDialogBuilder(context)
-            .setTitle("Quản lý các mục (Nhóm / Sub)")
-            .setItems(lines) { _, idx ->
-                val g = groups[idx]
-                val actions = mutableListOf("Đổi tên mục")
-                if (g.subUrl.isNotBlank()) actions += "Cập nhật Subscription ngay"
-                actions += "Xóa mục này (và toàn bộ server bên trong)"
-                MaterialAlertDialogBuilder(context)
-                    .setTitle(g.name)
-                    .setItems(actions.toTypedArray()) { _, aIdx ->
-                        when (actions[aIdx]) {
-                            "Đổi tên mục" -> {
-                                val et = EditText(context).apply {
-                                    setText(g.name)
-                                    isSingleLine = true
-                                    setPadding(44, 24, 44, 16)
-                                }
-                                MaterialAlertDialogBuilder(context)
-                                    .setTitle("Đổi tên mục")
-                                    .setView(et)
-                                    .setPositiveButton("Lưu") { _, _ -> onRename(g, et.text.toString()) }
-                                    .setNegativeButton("Hủy", null)
-                                    .show()
+        builder.setItems(lines) { _, idx ->
+            val g = groups[idx]
+            val actions = mutableListOf("Đổi tên mục")
+            if (g.subUrl.isNotBlank()) actions += "Cập nhật Subscription ngay"
+            actions += "Xóa mục này (và toàn bộ server bên trong)"
+            MaterialAlertDialogBuilder(context)
+                .setTitle(g.name)
+                .setItems(actions.toTypedArray()) { _, aIdx ->
+                    when (actions[aIdx]) {
+                        "Đổi tên mục" -> {
+                            val et = EditText(context).apply {
+                                setText(g.name)
+                                isSingleLine = true
+                                setPadding(44, 24, 44, 16)
                             }
-                            "Cập nhật Subscription ngay" -> onRefreshSub(g)
-                            else -> onDelete(g)
+                            MaterialAlertDialogBuilder(context)
+                                .setTitle("Đổi tên mục")
+                                .setView(et)
+                                .setPositiveButton("Lưu") { _, _ -> onRename(g, et.text.toString()) }
+                                .setNegativeButton("Hủy", null)
+                                .show()
                         }
+                        "Cập nhật Subscription ngay" -> onRefreshSub(g)
+                        else -> onDelete(g)
                     }
-                    .show()
-            }
-            .setPositiveButton("+ Tạo mục mới") { _, _ -> showCreateGroupDialog(context, onCreate) }
-            .setNegativeButton("Đóng", null)
-            .show()
+                }
+                .show()
+        }.show()
     }
 
     fun showAddSubDialog(context: Context, onAdd: (String, String) -> Unit) {
@@ -241,7 +251,7 @@ object Dialogs {
             setPadding(44, 24, 44, 12)
         }
         val etName = EditText(context).apply {
-            hint = "Tên mục Subscription (VD: Viettel Sub, Vina Sub)"
+            hint = "Tên mục Subscription (VD: Gói Sub 1)"
             isSingleLine = true
         }
         val etUrl = EditText(context).apply {
@@ -304,10 +314,11 @@ object Dialogs {
             textSize = 12f
         }
         container.addView(tvGrp)
+        val groupLabels = listOf("Tất cả (không chia mục)") + groups.map { it.name }
         val spinner = Spinner(context).apply {
-            adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, groups.map { it.name })
+            adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, groupLabels)
             val targetId = initial?.groupId ?: defaultGroupId
-            val idx = groups.indexOfFirst { it.id == targetId }.coerceAtLeast(0)
+            val idx = groups.indexOfFirst { it.id == targetId }.let { if (it >= 0) it + 1 else 0 }
             setSelection(idx)
         }
         container.addView(spinner)
@@ -338,7 +349,7 @@ object Dialogs {
         val etNet = field("Truyền tải (ws / xhttp / tcp / grpc)", initial?.network ?: "ws")
         val etAlpn = field("ALPN (http/1.1 hoặc h2)", initial?.alpn ?: "http/1.1")
         val etFp = field("Fingerprint (android / chrome / ios)", initial?.fingerprint ?: "chrome")
-        val etSpoof = field("SNI giả / Spoof SNI (để trống nếu dùng Vina)", initial?.spoof ?: "")
+        val etSpoof = field("SNI giả / Spoof SNI (để trống nếu không dùng)", initial?.spoof ?: "")
         val etSpoofMethod = field("Phương thức Spoof (decoy222 / low-ttl)", initial?.spoofMethod ?: if (initial?.spoof?.isNotBlank() == true) "decoy222" else "")
         val etSpoofTtl = field("Decoy TTL (0 = tự đo hop)", (initial?.spoofTtl ?: 0).toString(), num = true)
 
@@ -353,7 +364,11 @@ object Dialogs {
                     Toast.makeText(context, "Cần nhập Địa chỉ và UUID", Toast.LENGTH_SHORT).show()
                     return@setPositiveButton
                 }
-                val chosenGroupId = groups.getOrNull(spinner.selectedItemPosition)?.id ?: defaultGroupId
+                val chosenGroupId = if (spinner.selectedItemPosition == 0) {
+                    ServerGroup.ID_UNGROUPED
+                } else {
+                    groups.getOrNull(spinner.selectedItemPosition - 1)?.id ?: ServerGroup.ID_UNGROUPED
+                }
                 val spoofVal = etSpoof.text.toString().trim()
                 val base = initial ?: ServerProfile(groupId = chosenGroupId, name = "", address = addr, uuid = uuid)
                 val updated = base.copy(

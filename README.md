@@ -6,7 +6,7 @@
 
 ## Tính năng nổi bật
 
-- **Giao diện nhóm theo tab trực quan:** chia tách rõ ràng theo từng mục ngay trên màn hình chính (`Viettel`, `Vina`, `Tất cả` và nút **`+ Mục`** để tự tạo thêm nhóm tùy ý).
+- **Giao diện nhóm theo tab trực quan:** mặc định gọn gàng với tab **`Tất cả`**, người dùng có thể bấm **`+ Mục`** để tự tạo thêm các nhóm riêng tùy theo nhu cầu.
 - **Lõi Xray-core v26.x không cần Root:** chạy trực tiếp qua `VpnService` + TUN inbound của Xray (`xraytun0`), loại bỏ lớp trung gian `tun2socks`, giảm độ trễ và giữ trọn băng thông.
 - **Hỗ trợ Spoof SNI (`decoy222` / `low-ttl`):** hỗ trợ khai báo SNI mồi ngay trong đường dẫn cấu hình hoặc chỉnh trực tiếp trên từng máy chủ, hiển thị nhãn `SPOOF · decoy222` ngay trên danh sách.
 - **Tối ưu kết nối:** tích hợp **Happy Eyeballs (RFC 8305)**, `tcpNoDelay`, tự nhận DNS mạng vật lý và **chuyển máy chủ nóng (Hot-Switch)** không cần tắt VPN.
@@ -49,7 +49,7 @@ flowchart LR
 3. Mở app và cấp quyền **Thông báo** để hiển thị trạng thái kết nối khi chạy nền.
 
 ### 2. Tạo mục và nhập cấu hình
-1. Chọn tab mục muốn lưu (`Viettel`, `Vina`) hoặc bấm **`+ Mục`** góc trên phải để tạo mục mới.
+1. Mặc định cấu hình sẽ lưu vào mục **`Tất cả`**, hoặc bấm **`+ Mục`** góc trên phải để tự tạo nhóm riêng (ví dụ theo nhà mạng, khu vực, công việc...).
 2. Bấm dấu **`+`** trên thanh công cụ để nhập:
    - **Nhập từ Clipboard** vào mục đang mở.
    - **Nhập link / Base64** (chọn mục lưu hoặc tạo mục mới ngay khi nhập).
