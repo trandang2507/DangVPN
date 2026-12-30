@@ -1,11 +1,11 @@
 {
-    "latestVersionCode":  202,
-    "latestVersionName":  "2.0.2",
-    "minRequiredVersionCode":  200,
-    "forceUpdateWhenOnline":  false,
-    "changelog":  "• Tự động đính kèm định danh thiết bị (X-Device) trong handshake WS/XHTTP để quản trị máy chủ theo dõi đúng từng thiết bị mà không ảnh hưởng tốc độ hay ping",
-    "apkUrl":  "https://github.com/trandang2507/DangVPN/releases/download/v2.0.2/DangVPN-v2.0.2-arm64.apk",
-    "sha256":  "d4afd458c0efd351a9ccdc37ee6a3d840e1e326298b52c97ee216eb74f32fe4a",
-    "sizeBytes":  22144542,
-    "fallbackUrl":  "https://github.com/trandang2507/DangVPN/releases/tag/v2.0.2"
+  "latestVersionCode": 202,
+  "latestVersionName": "2.0.2",
+  "minRequiredVersionCode": 200,
+  "forceUpdateWhenOnline": false,
+  "changelog": "• Tự động đính kèm định danh thiết bị (X-Device) trong handshake WS/XHTTP để quản trị máy chủ theo dõi đúng từng thiết bị mà không ảnh hưởng tốc độ hay ping",
+  "apkUrl": "https://github.com/trandang2507/DangVPN/releases/download/v2.0.2/DangVPN-v2.0.2-arm64.apk",
+  "sha256": "14c54f494b5bdd9755bcf5a20f483819bd5abd9c05cd7162e27b88e80b5828c6",
+  "sizeBytes": 22144542,
+  "fallbackUrl": "https://github.com/trandang2507/DangVPN/releases/tag/v2.0.2"
 }
