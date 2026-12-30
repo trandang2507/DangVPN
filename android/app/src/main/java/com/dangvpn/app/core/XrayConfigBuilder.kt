@@ -18,7 +18,8 @@ object XrayConfigBuilder {
         profile: ServerProfile,
         settings: AppSettings,
         resolvedHostIps: List<String>,
-        carrierDnsServers: List<String>
+        carrierDnsServers: List<String>,
+        deviceTag: String = ""
     ): String {
         val root = JSONObject()
 
@@ -97,7 +98,7 @@ object XrayConfigBuilder {
         root.put("inbounds", inbounds)
 
         val outbounds = JSONArray().apply {
-            put(buildProxyOutbound(profile, settings))
+            put(buildProxyOutbound(profile, settings, deviceTag))
             put(JSONObject().apply {
                 put("tag", "direct")
                 put("protocol", "freedom")
@@ -169,7 +170,7 @@ object XrayConfigBuilder {
         })
     }
 
-    private fun buildProxyOutbound(p: ServerProfile, settings: AppSettings): JSONObject {
+    private fun buildProxyOutbound(p: ServerProfile, settings: AppSettings, deviceTag: String): JSONObject {
         val outbound = JSONObject().apply {
             put("tag", "proxy")
             put("protocol", p.protocol.lowercase())
@@ -259,12 +260,16 @@ object XrayConfigBuilder {
             stream.put("realitySettings", reality)
         }
 
+        val cleanDev = deviceTag.trim()
         when (p.network.lowercase()) {
             "ws" -> {
                 val wsHost = p.host.ifBlank { realSni }
                 stream.put("wsSettings", JSONObject().apply {
                     put("path", p.path.ifBlank { "/" })
                     if (wsHost.isNotBlank()) put("host", wsHost)
+                    if (cleanDev.isNotEmpty()) {
+                        put("headers", JSONObject().put("X-Device", cleanDev))
+                    }
                 })
             }
             "xhttp", "splithttp" -> {
@@ -273,6 +278,9 @@ object XrayConfigBuilder {
                     put("path", p.path.ifBlank { "/" })
                     if (xHost.isNotBlank()) put("host", xHost)
                     put("mode", "auto")
+                    if (cleanDev.isNotEmpty()) {
+                        put("headers", JSONObject().put("X-Device", cleanDev))
+                    }
                 })
             }
             "httpupgrade" -> {
@@ -280,6 +288,9 @@ object XrayConfigBuilder {
                 stream.put("httpupgradeSettings", JSONObject().apply {
                     put("path", p.path.ifBlank { "/" })
                     if (uHost.isNotBlank()) put("host", uHost)
+                    if (cleanDev.isNotEmpty()) {
+                        put("headers", JSONObject().put("X-Device", cleanDev))
+                    }
                 })
             }
             "grpc" -> {

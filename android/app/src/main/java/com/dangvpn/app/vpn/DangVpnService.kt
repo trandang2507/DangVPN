@@ -17,6 +17,8 @@ import android.net.TrafficStats
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.provider.Settings
+import java.security.MessageDigest
 import androidx.core.app.NotificationCompat
 import com.dangvpn.app.R
 import com.dangvpn.app.core.XrayConfigBuilder
@@ -155,7 +157,7 @@ class DangVpnService : VpnService() {
 
                 // 3. Write runtime Xray JSON
                 val configFile = File(filesDir, "xray_runtime.json")
-                val configJson = XrayConfigBuilder.build(profile, settings, resolvedIps, carrierDns)
+                val configJson = XrayConfigBuilder.build(profile, settings, resolvedIps, carrierDns, buildDeviceTag())
                 configFile.writeText(configJson, Charsets.UTF_8)
 
                 // 4. Establish Android TUN interface
@@ -224,7 +226,7 @@ class DangVpnService : VpnService() {
                 val (carrierDns, resolvedIps) = resolveOnPhysicalNetwork(profile.address)
                 val configFile = File(filesDir, "xray_runtime.json")
                 configFile.writeText(
-                    XrayConfigBuilder.build(profile, settings, resolvedIps, carrierDns),
+                    XrayConfigBuilder.build(profile, settings, resolvedIps, carrierDns, buildDeviceTag()),
                     Charsets.UTF_8
                 )
 
@@ -568,6 +570,27 @@ class DangVpnService : VpnService() {
     private fun stopStatsTimer() {
         statsExec?.shutdownNow()
         statsExec = null
+    }
+
+    private fun buildDeviceTag(): String {
+        val brand = (Build.MANUFACTURER ?: "").trim()
+        val model = (Build.MODEL ?: "Android").trim()
+        val base = if (brand.isNotEmpty() && !model.startsWith(brand, ignoreCase = true)) {
+            "$brand $model"
+        } else {
+            model
+        }
+        val cleanBase = base.replace(Regex("[^A-Za-z0-9._ -]"), "").trim().take(36).ifEmpty { "Android" }
+        val suffix = try {
+            val aid = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
+            if (aid.isNotEmpty()) {
+                val digest = MessageDigest.getInstance("SHA-256").digest(aid.toByteArray(Charsets.UTF_8))
+                " #" + digest.take(2).joinToString("") { "%02x".format(it) }
+            } else ""
+        } catch (_: Exception) {
+            ""
+        }
+        return cleanBase + suffix
     }
 
     private fun formatRate(bps: Long): String = when {

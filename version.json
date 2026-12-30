@@ -1,11 +1,11 @@
 {
-  "latestVersionCode": 201,
-  "latestVersionName": "2.0.1",
-  "minRequiredVersionCode": 200,
-  "forceUpdateWhenOnline": false,
-  "changelog": "• Bỏ 2 mục tạo sẵn (Viettel / Vina), mặc định gọn gàng chỉ giữ tab Tất cả\n• Người dùng tự tạo thêm mục riêng bằng nút + Mục hoặc chọn tạo mục mới ngay lúc nhập link",
-  "apkUrl": "https://github.com/trandang2507/DangVPN/releases/download/v2.0.1/DangVPN-v2.0.1-arm64.apk",
-  "sha256": "5ffab3afb39978aa0dee72327a017bf64a2bac6c951659a4bf1fca87540548c7",
-  "sizeBytes": 22144082,
-  "fallbackUrl": "https://github.com/trandang2507/DangVPN/releases/tag/v2.0.1"
+    "latestVersionCode":  202,
+    "latestVersionName":  "2.0.2",
+    "minRequiredVersionCode":  200,
+    "forceUpdateWhenOnline":  false,
+    "changelog":  "• Tự động đính kèm định danh thiết bị (X-Device) trong handshake WS/XHTTP để quản trị máy chủ theo dõi đúng từng thiết bị mà không ảnh hưởng tốc độ hay ping",
+    "apkUrl":  "https://github.com/trandang2507/DangVPN/releases/download/v2.0.2/DangVPN-v2.0.2-arm64.apk",
+    "sha256":  "d4afd458c0efd351a9ccdc37ee6a3d840e1e326298b52c97ee216eb74f32fe4a",
+    "sizeBytes":  22144542,
+    "fallbackUrl":  "https://github.com/trandang2507/DangVPN/releases/tag/v2.0.2"
 }
