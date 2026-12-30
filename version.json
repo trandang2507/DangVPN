@@ -3,7 +3,7 @@
   "latestVersionName": "2.0.3",
   "minRequiredVersionCode": 203,
   "forceUpdateWhenOnline": true,
-  "changelog": "fix: resolve absolute canonical keystore path in Gradle and CI",
+  "changelog": "• Cơ chế OTA chuẩn Auralis: tự kiểm tra khi mở app, quay lại app (cooldown 25s), khi có mạng lại (NetworkCallback) và ngay khi VPN vừa kết nối\n• Hỗ trợ khóa ép cập nhật khi online (offline không khóa app) kèm xác thực SHA-256\n• Ký release keystore cố định để cài đè bản mới giữ nguyên toàn bộ máy chủ",
   "apkUrl": "https://github.com/trandang2507/DangVPN/releases/download/v2.0.3/DangVPN-v2.0.3-arm64.apk",
   "sha256": "0f074e8fde8a42b410e05673a5ad72d7dcb53469bc9f75be5a9ddadc13d33849",
   "sizeBytes": 22150938,
