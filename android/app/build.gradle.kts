@@ -22,7 +22,12 @@ fun resolveSigningValue(propKey: String, envKey: String): String {
 val releaseStoreFilePath = resolveSigningValue("storeFile", "ANDROID_KEYSTORE_FILE")
 val releaseStoreFile = releaseStoreFilePath.takeIf { it.isNotBlank() }?.let { path ->
     val direct = File(path)
-    if (direct.isFile) direct else rootProject.file(path).takeIf { it.isFile }
+    when {
+        direct.isAbsolute && direct.isFile -> direct.canonicalFile
+        rootProject.file(path).isFile -> rootProject.file(path).canonicalFile
+        file(path).isFile -> file(path).canonicalFile
+        else -> null
+    }
 }
 val releaseStorePassword = resolveSigningValue("storePassword", "ANDROID_KEYSTORE_PASSWORD")
 val releaseKeyAlias = resolveSigningValue("keyAlias", "ANDROID_KEY_ALIAS")

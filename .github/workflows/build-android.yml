@@ -37,16 +37,17 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/dangvpn-release.jks
-            chmod 600 android/dangvpn-release.jks
+            KEYSTORE_ABS="$(pwd)/android/dangvpn-release.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_ABS"
+            chmod 600 "$KEYSTORE_ABS"
             cat > android/keystore.properties << EOF
-          storeFile=dangvpn-release.jks
+          storeFile=${KEYSTORE_ABS}
           storePassword=${ANDROID_KEYSTORE_PASSWORD}
           keyAlias=${ANDROID_KEY_ALIAS}
           keyPassword=${ANDROID_KEY_PASSWORD}
           EOF
             chmod 600 android/keystore.properties
-            echo "Release keystore configured."
+            echo "Release keystore configured at ${KEYSTORE_ABS}."
           elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             echo "::error::ANDROID_KEYSTORE_BASE64 secret is required for tagged releases to preserve in-place OTA updates."
             exit 1
