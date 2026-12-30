@@ -29,6 +29,31 @@ jobs:
         with:
           gradle-version: 8.11.1
 
+      - name: Configure release signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/dangvpn-release.jks
+            chmod 600 android/dangvpn-release.jks
+            cat > android/keystore.properties << EOF
+          storeFile=dangvpn-release.jks
+          storePassword=${ANDROID_KEYSTORE_PASSWORD}
+          keyAlias=${ANDROID_KEY_ALIAS}
+          keyPassword=${ANDROID_KEY_PASSWORD}
+          EOF
+            chmod 600 android/keystore.properties
+            echo "Release keystore configured."
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 secret is required for tagged releases to preserve in-place OTA updates."
+            exit 1
+          else
+            echo "No release keystore secret configured; building with debug signing."
+          fi
+
       - name: Build Release APK
         working-directory: android
         run: gradle assembleRelease --no-daemon
@@ -43,6 +68,15 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk "release/${APK_NAME}"
           SHA=$(sha256sum "release/${APK_NAME}" | awk '{print $1}')
           SIZE=$(stat -c%s "release/${APK_NAME}")
+          APKSIGNER=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n1 || true)
+          if [ -n "$APKSIGNER" ]; then
+            CERT_INFO=$("$APKSIGNER" verify --print-certs "release/${APK_NAME}")
+            echo "$CERT_INFO" | grep -E "Signer #1 certificate DN|SHA-256 digest" || true
+            if [[ "${GITHUB_REF}" == refs/tags/v* ]] && echo "$CERT_INFO" | grep -q "CN=Android Debug"; then
+              echo "::error::Tagged release APK was signed with Android Debug key instead of release keystore!"
+              exit 1
+            fi
+          fi
           echo "ver=${VER}" >> "$GITHUB_OUTPUT"
           echo "code=${CODE}" >> "$GITHUB_OUTPUT"
           echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
@@ -62,6 +96,29 @@ jobs:
           files: release/${{ steps.meta.outputs.apk_name }}
           generate_release_notes: true
 
+      - name: Verify APK release URL returns HTTP 206 before updating manifest
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          VER: ${{ steps.meta.outputs.ver }}
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          APK_URL="https://github.com/${REPO}/releases/download/v${VER}/${APK_NAME}"
+          ok=0
+          for i in $(seq 1 10); do
+            CODE=$(curl -sS -o /dev/null -w "%{http_code}" -L -r 0-0 "$APK_URL" || true)
+            echo "Attempt ${i}: HTTP ${CODE} for ${APK_URL}"
+            if [ "$CODE" = "206" ]; then
+              ok=1
+              break
+            fi
+            sleep 3
+          done
+          if [ "$ok" -ne 1 ]; then
+            echo "::error::Release APK URL did not return HTTP 206: ${APK_URL}"
+            exit 1
+          fi
+
       - name: Sync version.json on main after release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
@@ -72,9 +129,12 @@ jobs:
           SIZE: ${{ steps.meta.outputs.size }}
           REPO: ${{ github.repository }}
         run: |
+          rm -f android/dangvpn-release.jks android/keystore.properties
+          TAG_MSG=$(git tag -l --format='%(contents)' "v${VER}" | sed '/^[[:space:]]*$/d' || true)
+          export TAG_MSG
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout main
+          git checkout -B main origin/main
           python3 - << 'PY'
           import json, os
           path = "version.json"
@@ -86,11 +146,12 @@ jobs:
           code = int(os.environ["CODE"])
           repo = os.environ["REPO"]
           apk_name = os.environ["APK_NAME"]
+          tag_msg = os.environ.get("TAG_MSG", "").strip()
           data["latestVersionCode"] = code
           data["latestVersionName"] = ver
-          data.setdefault("minRequiredVersionCode", code)
-          data.setdefault("forceUpdateWhenOnline", False)
-          data.setdefault("changelog", f"• Cập nhật DangVPN v{ver}")
+          data["minRequiredVersionCode"] = code
+          data["forceUpdateWhenOnline"] = True
+          data["changelog"] = tag_msg if tag_msg else f"• Cập nhật DangVPN v{ver}"
           data["apkUrl"] = f"https://github.com/{repo}/releases/download/v{ver}/{apk_name}"
           data["sha256"] = os.environ["SHA"]
           data["sizeBytes"] = int(os.environ["SIZE"])

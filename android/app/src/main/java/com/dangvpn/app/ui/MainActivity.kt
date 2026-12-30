@@ -9,11 +9,15 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.PopupMenu
@@ -47,11 +51,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainActivity : AppCompatActivity() {
+
+    companion object {
+        private const val UPDATE_RESUME_COOLDOWN_MS = 25_000L
+    }
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var store: ProfileStore
@@ -63,7 +72,48 @@ class MainActivity : AppCompatActivity() {
     private var suppressTabCallback = false
     private var pendingFileGroupId: String = ServerGroup.ID_UNGROUPED
     private var pendingInstallApk: File? = null
-    private var updateDialogShown = false
+
+    // OTA update state (mirrors Auralis mobile updater lifecycle)
+    private var isCheckingUpdate = false
+    private var lastUpdateCheckElapsedMs = 0L
+    private var dismissedOptionalVersionCode = -1
+    private var activeUpdateDialog: AlertDialog? = null
+    private var mandatoryReleasePending: UpdateRelease? = null
+    private var wasNetworkOffline = false
+    private var networkCallbackRegistered = false
+    private var lastObservedTunnelStatus: TunnelStatus = TunnelStatus.STOPPED
+
+    private val connectivityNetworkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            runOnUiThread {
+                updateNetworkBadge()
+                if (wasNetworkOffline) {
+                    wasNetworkOffline = false
+                    checkUpdates(silent = true, force = true)
+                }
+            }
+        }
+
+        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+            val online = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            runOnUiThread {
+                updateNetworkBadge()
+                if (online && wasNetworkOffline) {
+                    wasNetworkOffline = false
+                    checkUpdates(silent = true, force = true)
+                }
+            }
+        }
+
+        override fun onLost(network: Network) {
+            runOnUiThread {
+                updateNetworkBadge()
+                if (!AppUpdateManager.isOnline(this@MainActivity)) {
+                    wasNetworkOffline = true
+                }
+            }
+        }
+    }
 
     private val vpnPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -200,7 +250,8 @@ class MainActivity : AppCompatActivity() {
 
         rebuildTabsAndList()
         observeVpnState()
-        checkUpdates(silent = true)
+        registerNetworkCallback()
+        checkUpdates(silent = true, force = true)
     }
 
     override fun onResume() {
@@ -211,53 +262,120 @@ class MainActivity : AppCompatActivity() {
         if (pending != null && pending.isFile && AppUpdateManager.canInstallPackages(this)) {
             pendingInstallApk = null
             startActivity(AppUpdateManager.buildInstallApkIntent(this, pending))
+            return
+        }
+        // Re-lock screen if a mandatory update was pending (e.g. user cancelled system installer)
+        val mandatory = mandatoryReleasePending
+        if (mandatory != null && activeUpdateDialog?.isShowing != true) {
+            showUpdateDialog(mandatory, isMandatory = true)
+            return
+        }
+        // Auralis-style resume check with 25-second cooldown
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastUpdateCheckElapsedMs >= UPDATE_RESUME_COOLDOWN_MS) {
+            checkUpdates(silent = true, force = false)
         }
     }
 
-    private fun checkUpdates(silent: Boolean) {
+    override fun onDestroy() {
+        unregisterNetworkCallback()
+        activeUpdateDialog?.dismiss()
+        activeUpdateDialog = null
+        super.onDestroy()
+    }
+
+    private fun registerNetworkCallback() {
+        if (networkCallbackRegistered) return
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        wasNetworkOffline = !AppUpdateManager.isOnline(this)
+        try {
+            val req = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            cm.registerNetworkCallback(req, connectivityNetworkCallback)
+            networkCallbackRegistered = true
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun unregisterNetworkCallback() {
+        if (!networkCallbackRegistered) return
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        try {
+            cm.unregisterNetworkCallback(connectivityNetworkCallback)
+        } catch (_: Exception) {
+        }
+        networkCallbackRegistered = false
+    }
+
+    private fun checkUpdates(silent: Boolean, force: Boolean = false) {
+        if (isCheckingUpdate) return
+        val now = SystemClock.elapsedRealtime()
+        if (silent && !force && (now - lastUpdateCheckElapsedMs) < UPDATE_RESUME_COOLDOWN_MS) {
+            return
+        }
+        isCheckingUpdate = true
+        lastUpdateCheckElapsedMs = now
+
         lifecycleScope.launch {
-            if (!silent) {
-                Toast.makeText(this@MainActivity, "Đang kiểm tra bản cập nhật...", Toast.LENGTH_SHORT).show()
-            }
-            val proxyPort = if (VpnState.snapshot.value.status == TunnelStatus.CONNECTED) {
-                store.getSettings().httpPort
-            } else null
+            try {
+                if (!silent) {
+                    Toast.makeText(this@MainActivity, "Đang kiểm tra bản cập nhật...", Toast.LENGTH_SHORT).show()
+                }
+                val proxyPort = if (VpnState.snapshot.value.status == TunnelStatus.CONNECTED) {
+                    store.getSettings().httpPort
+                } else null
 
-            when (val res = AppUpdateManager.checkForUpdate(this@MainActivity, proxyPort)) {
-                is CheckResult.Available -> {
-                    if (!silent || !updateDialogShown) {
-                        updateDialogShown = true
-                        showUpdateDialog(res.release)
+                when (val res = AppUpdateManager.checkForUpdate(this@MainActivity, proxyPort)) {
+                    is CheckResult.Available -> {
+                        val isMandatory = res.policy.isMandatory
+                        if (isMandatory) {
+                            mandatoryReleasePending = res.release
+                            showUpdateDialog(res.release, isMandatory = true)
+                        } else if (!silent || dismissedOptionalVersionCode != res.release.versionCode) {
+                            showUpdateDialog(res.release, isMandatory = false)
+                        }
+                    }
+                    is CheckResult.UpToDate -> {
+                        mandatoryReleasePending = null
+                        if (!silent) {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Bạn đang dùng phiên bản mới nhất (v${BuildConfig.VERSION_NAME})",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                    is CheckResult.Offline -> {
+                        // Offline never locks the app
+                        wasNetworkOffline = true
+                        if (!silent) {
+                            Toast.makeText(this@MainActivity, "Không có kết nối mạng", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    is CheckResult.Error -> {
+                        if (!silent) {
+                            Toast.makeText(this@MainActivity, res.message, Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
-                is CheckResult.UpToDate -> {
-                    if (!silent) {
-                        Toast.makeText(
-                            this@MainActivity,
-                            "Bạn đang dùng phiên bản mới nhất (v${BuildConfig.VERSION_NAME})",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                }
-                is CheckResult.Offline -> {
-                    if (!silent) {
-                        Toast.makeText(this@MainActivity, "Không có kết nối mạng", Toast.LENGTH_SHORT).show()
-                    }
-                }
-                is CheckResult.Error -> {
-                    if (!silent) {
-                        Toast.makeText(this@MainActivity, res.message, Toast.LENGTH_LONG).show()
-                    }
-                }
+            } finally {
+                isCheckingUpdate = false
             }
         }
     }
 
-    private fun showUpdateDialog(release: UpdateRelease) {
+    private fun showUpdateDialog(release: UpdateRelease, isMandatory: Boolean = release.isMandatory) {
+        if (isFinishing || isDestroyed) return
+        if (activeUpdateDialog?.isShowing == true) return
+
         val msg = buildString {
             append("Phiên bản mới: v${release.versionName} (hiện tại v${BuildConfig.VERSION_NAME})\n")
             if (release.sizeBytes > 0) {
                 append("Dung lượng: ${formatBytes(release.sizeBytes)}\n")
+            }
+            if (isMandatory) {
+                append("Phiên bản này bắt buộc cập nhật khi thiết bị đang trực tuyến.\n")
             }
             if (release.changelog.isNotBlank()) {
                 append("\nThay đổi:\n${release.changelog}")
@@ -265,26 +383,43 @@ class MainActivity : AppCompatActivity() {
         }
 
         val builder = MaterialAlertDialogBuilder(this)
-            .setTitle(if (release.isMandatory) "Bắt buộc cập nhật DangVPN" else "Có bản cập nhật DangVPN mới")
+            .setTitle(if (isMandatory) "Bắt buộc cập nhật DangVPN" else "Có bản cập nhật DangVPN mới")
             .setMessage(msg)
-            .setCancelable(!release.isMandatory)
+            .setCancelable(!isMandatory)
             .setPositiveButton("Tải & Cài đặt ngay") { _, _ ->
-                startInAppDownloadAndInstall(release)
+                activeUpdateDialog = null
+                startInAppDownloadAndInstall(release, isMandatory)
             }
             .setNeutralButton("Mở trang GitHub") { _, _ ->
+                activeUpdateDialog = null
                 try {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.fallbackUrl)))
                 } catch (_: Exception) {
                 }
             }
 
-        if (!release.isMandatory) {
-            builder.setNegativeButton("Để sau", null)
+        if (!isMandatory) {
+            builder.setNegativeButton("Để sau") { _, _ ->
+                dismissedOptionalVersionCode = release.versionCode
+                activeUpdateDialog = null
+            }
         }
-        builder.show()
+
+        val dlg = builder.create()
+        dlg.setCanceledOnTouchOutside(!isMandatory)
+        if (isMandatory) {
+            dlg.setOnKeyListener { _, keyCode, _ -> keyCode == KeyEvent.KEYCODE_BACK }
+        }
+        dlg.setOnDismissListener {
+            if (activeUpdateDialog === dlg) {
+                activeUpdateDialog = null
+            }
+        }
+        activeUpdateDialog = dlg
+        dlg.show()
     }
 
-    private fun startInAppDownloadAndInstall(release: UpdateRelease) {
+    private fun startInAppDownloadAndInstall(release: UpdateRelease, isMandatory: Boolean = release.isMandatory) {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 32, 48, 24)
@@ -348,19 +483,25 @@ class MainActivity : AppCompatActivity() {
                         startActivity(AppUpdateManager.buildInstallApkIntent(this@MainActivity, apkFile))
                     }
                 }.onFailure { err ->
-                    MaterialAlertDialogBuilder(this@MainActivity)
+                    val errDlg = MaterialAlertDialogBuilder(this@MainActivity)
                         .setTitle("Cập nhật thất bại")
                         .setMessage(err.message ?: "Lỗi tải tệp cài đặt")
-                        .setPositiveButton("Thử lại") { _, _ -> startInAppDownloadAndInstall(release) }
-                        .setNegativeButton(if (release.isMandatory) "Mở GitHub" else "Đóng") { _, _ ->
-                            if (release.isMandatory) {
+                        .setCancelable(!isMandatory)
+                        .setPositiveButton("Thử lại") { _, _ -> startInAppDownloadAndInstall(release, isMandatory) }
+                        .setNegativeButton(if (isMandatory) "Mở GitHub" else "Đóng") { _, _ ->
+                            if (isMandatory) {
                                 try {
                                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.fallbackUrl)))
                                 } catch (_: Exception) {
                                 }
                             }
                         }
-                        .show()
+                        .create()
+                    errDlg.setCanceledOnTouchOutside(!isMandatory)
+                    if (isMandatory) {
+                        errDlg.setOnKeyListener { _, keyCode, _ -> keyCode == KeyEvent.KEYCODE_BACK }
+                    }
+                    errDlg.show()
                 }
             }
         }
@@ -382,7 +523,7 @@ class MainActivity : AppCompatActivity() {
                     1 -> openSettings()
                     2 -> openExcludeApps()
                     3 -> Dialogs.showLogsDialog(this)
-                    4 -> checkUpdates(silent = false)
+                    4 -> checkUpdates(silent = false, force = true)
                 }
             }
             .show()
@@ -416,7 +557,7 @@ class MainActivity : AppCompatActivity() {
                     rebuildTabsAndList()
                     Toast.makeText(this, "Đã dọn $removed mục trùng lặp", Toast.LENGTH_SHORT).show()
                 }
-                5 -> checkUpdates(silent = false)
+                5 -> checkUpdates(silent = false, force = true)
                 6 -> Dialogs.showLogsDialog(this)
                 7 -> openSettings()
             }
@@ -459,7 +600,7 @@ class MainActivity : AppCompatActivity() {
                 if (VpnState.isRunning()) DangVpnService.reload(this)
             },
             onOpenExcludeApps = { openExcludeApps() },
-            onCheckUpdates = { checkUpdates(silent = false) }
+            onCheckUpdates = { checkUpdates(silent = false, force = true) }
         )
     }
 
@@ -597,7 +738,18 @@ class MainActivity : AppCompatActivity() {
     private fun observeVpnState() {
         lifecycleScope.launch {
             VpnState.snapshot.collect { snap ->
+                val prev = lastObservedTunnelStatus
+                lastObservedTunnelStatus = snap.status
                 renderSnapshot(snap)
+                // Critical for 0d SIMs: when VPN just connects, immediately re-check OTA through tunnel
+                if (prev != TunnelStatus.CONNECTED && snap.status == TunnelStatus.CONNECTED) {
+                    launch {
+                        delay(1200L)
+                        if (VpnState.snapshot.value.status == TunnelStatus.CONNECTED) {
+                            checkUpdates(silent = true, force = true)
+                        }
+                    }
+                }
             }
         }
     }

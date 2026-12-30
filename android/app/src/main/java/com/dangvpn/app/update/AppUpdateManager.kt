@@ -33,18 +33,24 @@ data class UpdateRelease(
     val fallbackUrl: String
 ) {
     val isMandatory: Boolean
-        get() = forceUpdateWhenOnline || BuildConfig.VERSION_CODE < minRequiredVersionCode
+        get() = AppUpdateManager.evaluatePolicy(this, BuildConfig.VERSION_CODE).isMandatory
 }
+
+data class UpdatePolicyDecision(
+    val hasUpdate: Boolean,
+    val belowMinRequired: Boolean,
+    val isMandatory: Boolean
+)
 
 sealed interface CheckResult {
     data object Offline : CheckResult
     data object UpToDate : CheckResult
-    data class Available(val release: UpdateRelease) : CheckResult
+    data class Available(val release: UpdateRelease, val policy: UpdatePolicyDecision) : CheckResult
     data class Error(val message: String) : CheckResult
 }
 
 /**
- * Self-hosted GitHub Releases auto-updater (mirrors Auralis update flow):
+ * Self-hosted GitHub Releases OTA updater (mirrors Auralis mobile update flow):
  * 1. Primary manifest: raw.githubusercontent.com/trandang2507/DangVPN/main/version.json
  * 2. Mirror manifest:  cdn.jsdelivr.net/gh/trandang2507/DangVPN@main/version.json
  * 3. API fallback:     api.github.com/repos/trandang2507/DangVPN/releases/latest
@@ -55,6 +61,20 @@ object AppUpdateManager {
     private const val RAW_MANIFEST_URL = "https://raw.githubusercontent.com/$REPO/main/version.json"
     private const val JSDELIVR_MANIFEST_URL = "https://cdn.jsdelivr.net/gh/$REPO@main/version.json"
     private const val GITHUB_API_LATEST_URL = "https://api.github.com/repos/$REPO/releases/latest"
+
+    fun evaluatePolicy(
+        release: UpdateRelease,
+        currentVersionCode: Int = BuildConfig.VERSION_CODE
+    ): UpdatePolicyDecision {
+        val hasUpdate = release.versionCode > currentVersionCode && release.apkUrl.isNotBlank()
+        val belowMin = release.minRequiredVersionCode > 0 && currentVersionCode < release.minRequiredVersionCode
+        val isMandatory = hasUpdate && (release.forceUpdateWhenOnline || belowMin)
+        return UpdatePolicyDecision(
+            hasUpdate = hasUpdate,
+            belowMinRequired = belowMin,
+            isMandatory = isMandatory
+        )
+    }
 
     fun isOnline(context: Context): Boolean {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
@@ -67,18 +87,26 @@ object AppUpdateManager {
         context: Context,
         proxyHttpPort: Int? = null
     ): CheckResult = withContext(Dispatchers.IO) {
-        if (!isOnline(context)) return@withContext CheckResult.Offline
+        if (proxyHttpPort == null && !isOnline(context)) return@withContext CheckResult.Offline
 
-        val release = fetchFromManifest(RAW_MANIFEST_URL, proxyHttpPort)
-            ?: fetchFromManifest(JSDELIVR_MANIFEST_URL, proxyHttpPort)
-            ?: fetchFromGithubReleasesApi(proxyHttpPort)
+        // Try active path first (through VPN HTTP proxy when connected, else direct).
+        // If VPN proxy is momentarily warming up or switching, fall back once to direct.
+        val release = fetchReleaseAcrossTiers(proxyHttpPort)
+            ?: (if (proxyHttpPort != null && isOnline(context)) fetchReleaseAcrossTiers(null) else null)
             ?: return@withContext CheckResult.Error("Không thể kiểm tra bản cập nhật từ GitHub")
 
-        if (release.versionCode > BuildConfig.VERSION_CODE && release.apkUrl.isNotBlank()) {
-            CheckResult.Available(release)
+        val policy = evaluatePolicy(release, BuildConfig.VERSION_CODE)
+        if (policy.hasUpdate) {
+            CheckResult.Available(release, policy)
         } else {
             CheckResult.UpToDate
         }
+    }
+
+    private fun fetchReleaseAcrossTiers(proxyHttpPort: Int?): UpdateRelease? {
+        return fetchFromManifest(RAW_MANIFEST_URL, proxyHttpPort)
+            ?: fetchFromManifest(JSDELIVR_MANIFEST_URL, proxyHttpPort)
+            ?: fetchFromGithubReleasesApi(proxyHttpPort)
     }
 
     suspend fun downloadAndVerifyApk(

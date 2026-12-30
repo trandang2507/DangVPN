@@ -1,9 +1,9 @@
 ﻿param(
-    [string]$VersionName = "2.0.0",
-    [int]$VersionCode = 200,
-    [int]$MinRequiredVersionCode = 200,
-    [bool]$ForceUpdateWhenOnline = $false,
-    [string]$Changelog = "• Giao diện chia tab theo mục kiểu v2rayNG (hỗ trợ tạo mục riêng & Subscription)`n• Lõi Xray-core v26.x tích hợp Spoof SNI (decoy222) + Happy Eyeballs + chuyển server nóng ổn định`n• Tích hợp tự động kiểm tra, tải và xác thực SHA-256 bản cập nhật ngay trong app"
+    [string]$VersionName = "2.0.3",
+    [int]$VersionCode = 203,
+    [int]$MinRequiredVersionCode = 203,
+    [bool]$ForceUpdateWhenOnline = $true,
+    [string]$Changelog = "• Cơ chế OTA chuẩn Auralis: tự kiểm tra khi mở app, quay lại app (cooldown 25s), khi có mạng lại (NetworkCallback) và ngay khi VPN vừa kết nối`n• Bắt buộc cập nhật khi online (offline không khóa app) kèm ký release keystore cố định để cài đè giữ nguyên máy chủ"
 )
 
 $ErrorActionPreference = "Stop"
